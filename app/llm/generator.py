@@ -54,21 +54,8 @@ def generate_response(prompt, *args, **kwargs):
     Generate an LLM response via the HybridRouter, enforcing privacy gatekeeping,
     workspace isolation, consent, and budget limits before potential cloud egress.
     """
-    try:
-        from app.routing.hybrid_router import get_hybrid_router
-        return get_hybrid_router().route_and_generate(prompt, *args, **kwargs)
-    except Exception:
-        # Fallback to direct client call if routing module fails to load
-        response = client.chat.completions.create(
-            model=MODEL,
-            messages=[
-                {
-                    "role": "user",
-                    "content": prompt,
-                }
-            ],
-        )
-        return response.choices[0].message.content
+    from app.routing.hybrid_router import get_hybrid_router
+    return get_hybrid_router().route_and_generate(prompt, *args, **kwargs)
 
 
 
@@ -107,15 +94,7 @@ Return ONLY valid JSON:
 Include every candidate exactly once.
 """
 
-    response = client.chat.completions.create(
-        model=MODEL,
-        messages=[
-            {"role": "user", "content": prompt}
-        ],
-        temperature=0,
-    )
-
-    return response.choices[0].message.content
+    return generate_response(prompt, temperature=0)
 
 
 def analyze_image(file_path, prompt=None):
@@ -127,6 +106,12 @@ def analyze_image(file_path, prompt=None):
 
     max_bytes = get_max_file_size_bytes(path)
     check_file_size(path, max_bytes=max_bytes)
+
+    from app.security.consent import is_consent_granted
+    if not is_consent_granted(path, purpose="reasoning", category="image"):
+        raise PermissionError(
+            "Cloud image analysis requires explicit reasoning consent for this image."
+        )
 
     mime_type, _ = mimetypes.guess_type(
         path.name

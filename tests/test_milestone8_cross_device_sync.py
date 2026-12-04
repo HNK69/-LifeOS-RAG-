@@ -83,7 +83,8 @@ def client(monkeypatch):
             monkeypatch.setattr(mod, "API_AUTH_ENABLED", True)
             monkeypatch.setattr(mod, "API_KEY", TEST_API_KEY)
             monkeypatch.setattr(mod, "API_ADMIN_KEY", TEST_ADMIN_KEY)
-    return TestClient(app)
+    with TestClient(app) as test_client:
+        yield test_client
 
 
 # ============================================================

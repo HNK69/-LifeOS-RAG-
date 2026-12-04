@@ -226,6 +226,19 @@ def test_gate2_consent_check_enforcement(tmp_path):
         assert len(cloud_mock.calls) == 1  # No additional cloud calls
 
 
+def test_api_key_does_not_replace_explicit_cloud_consent(monkeypatch):
+    monkeypatch.setattr(config, "OPENROUTER_API_KEY", "configured-key", raising=False)
+    router = HybridRouter()
+
+    with patch("app.security.consent.is_consent_granted", return_value=False), patch(
+        "app.routing.hybrid_router.get_workspace", return_value=None
+    ):
+        decision = router.evaluate_route("General question")
+
+    assert decision.target_provider == ProviderType.LOCAL
+    assert "Explicit user consent" in decision.reason
+
+
 def test_gate3_daily_budget_cap_enforcement(tmp_path):
     """Gate 3: When daily budget is exceeded, auto-routes locally without hitting cloud."""
     budget_file = tmp_path / "budget.json"
@@ -377,6 +390,26 @@ def test_generate_response_monkeypatch_planner_compatibility(monkeypatch):
         out = generate_response("Hello LifeOS")
         assert isinstance(out, str)
         assert len(out) > 0
+
+
+def test_generate_response_does_not_bypass_router_on_failure(monkeypatch):
+    import app.llm.generator as gen
+
+    def fail_router():
+        raise RuntimeError("routing unavailable")
+
+    monkeypatch.setattr("app.routing.hybrid_router.get_hybrid_router", fail_router)
+    api_called = []
+    monkeypatch.setattr(
+        gen.client.chat.completions,
+        "create",
+        lambda *args, **kwargs: api_called.append(True),
+    )
+
+    with pytest.raises(RuntimeError, match="routing unavailable"):
+        gen.generate_response("Private user prompt")
+
+    assert api_called == []
 
 
 # ============================================================

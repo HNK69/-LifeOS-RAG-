@@ -551,6 +551,30 @@ def test_analyze_image_rejects_oversized_image(tmp_path, monkeypatch):
     assert len(api_called) == 0, "Vision API should not have been called"
 
 
+def test_analyze_image_requires_explicit_consent(tmp_path, monkeypatch):
+    doc_dir = tmp_path / "documents"
+    doc_dir.mkdir()
+    monkeypatch.setattr(config, "DOCUMENTS_DIR", doc_dir)
+
+    image = doc_dir / "private.jpg"
+    image.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 20)
+    monkeypatch.setattr(
+        "app.security.consent.is_consent_granted",
+        lambda *args, **kwargs: False,
+    )
+    api_called = []
+    monkeypatch.setattr(
+        generator.client.chat.completions,
+        "create",
+        lambda *args, **kwargs: api_called.append(True),
+    )
+
+    with pytest.raises(PermissionError, match="explicit reasoning consent"):
+        generator.analyze_image(image)
+
+    assert api_called == []
+
+
 def test_analyze_image_rejects_nonexistent_image(tmp_path, monkeypatch):
     """analyze_image raises FileNotFoundError for missing image."""
     doc_dir = tmp_path / "documents"
